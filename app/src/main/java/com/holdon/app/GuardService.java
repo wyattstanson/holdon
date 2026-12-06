@@ -240,6 +240,8 @@ public class GuardService extends AccessibilityService {
         ArrayDeque<AccessibilityNodeInfo> queue = new ArrayDeque<>();
         queue.add(root);
         int seen = 0;
+        boolean searching = false;
+        AccessibilityNodeInfo headerHit = null;
         while (!queue.isEmpty() && seen++ < MAX_NODES) {
             AccessibilityNodeInfo n = queue.poll();
             if (n.isVisibleToUser()) {
@@ -248,13 +250,14 @@ public class GuardService extends AccessibilityService {
                 if (t != null && t.length() > 0) {
                     String s = t.toString();
                     if (n.isEditable()) {
-                        if (!n.isShowingHintText() && (browser || rect.top < typingLimit) && m.matchesTyped(s)) {
-                            return n;
+                        if (!n.isShowingHintText() && (browser || rect.top < typingLimit)) {
+                            if (m.matchesTyped(s)) return n;
+                            searching = true;
                         }
-                    } else if (rect.bottom > 0 && rect.top < headerLimit
+                    } else if (headerHit == null && rect.bottom > 0 && rect.top < headerLimit
                             && s.length() <= MAX_HEADER_TEXT && !isListOrStatusLine(s)
                             && m.matchesTitle(s)) {
-                        return n;
+                        headerHit = n;
                     }
                 }
             }
@@ -263,7 +266,9 @@ public class GuardService extends AccessibilityService {
                 if (c != null) queue.add(c);
             }
         }
-        return null;
+        // While you're typing a search for someone else, their row can land near the top of
+        // the results. That is a list, not their chat: the overlay hides it instead.
+        return searching ? null : headerHit;
     }
 
     // ---- tamper guard --------------------------------------------------------
