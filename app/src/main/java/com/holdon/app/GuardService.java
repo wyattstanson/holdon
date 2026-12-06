@@ -62,11 +62,43 @@ public class GuardService extends AccessibilityService {
     private boolean scanPending;
     private boolean watchdogPosted;
 
+    /** The running service, so the app's screen can ask it to pause. Null when it's off. */
+    private static volatile GuardService running;
+
+    /**
+     * Switches this service off so payment apps that refuse to run alongside Accessibility
+     * apps will work. Android won't let an app switch it back on by itself, so a
+     * notification stays up pointing at the switch.
+     *
+     * @return false if the service wasn't running
+     */
+    static boolean pauseForPayment(android.content.Context c) {
+        GuardService s = running;
+        if (s == null) return false;
+        PauseNotice.show(c);
+        s.overlays.clear();
+        s.disableSelf();
+        return true;
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
         prefs = new Prefs(this);
         overlays = new Overlays(this);
+    }
+
+    @Override
+    protected void onServiceConnected() {
+        super.onServiceConnected();
+        running = this;
+        PauseNotice.clear(this);
+    }
+
+    @Override
+    public boolean onUnbind(Intent intent) {
+        if (running == this) running = null;
+        return super.onUnbind(intent);
     }
 
     @Override
@@ -76,6 +108,7 @@ public class GuardService extends AccessibilityService {
 
     @Override
     public void onDestroy() {
+        if (running == this) running = null;
         handler.removeCallbacksAndMessages(null);
         overlays.clear();
         super.onDestroy();

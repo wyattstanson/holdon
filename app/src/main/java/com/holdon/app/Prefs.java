@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 import com.holdon.app.core.LockState;
+import com.holdon.app.core.PausePhrase;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -19,6 +20,7 @@ public final class Prefs implements LockState.Store {
     private static final String K_KEYWORDS = "keywords";
     private static final String K_DRAFTS = "drafts";
     private static final String K_LAST_UNLOCK = "last_unlock_source";
+    private static final String K_PAUSE_PHRASE = "pause_phrase";
 
     private final SharedPreferences sp;
 
@@ -54,6 +56,18 @@ public final class Prefs implements LockState.Store {
             if (!t.isEmpty()) out.add(t);
         }
         return out;
+    }
+
+    // ---- pause to pay ----
+
+    public String getPausePhrase() {
+        String p = sp.getString(K_PAUSE_PHRASE, "");
+        return PausePhrase.normalize(p).isEmpty() ? PausePhrase.DEFAULT : p;
+    }
+
+    /** A blank phrase falls back to the default, so pausing never becomes free. */
+    public void setPausePhrase(String phrase) {
+        sp.edit().putString(K_PAUSE_PHRASE, phrase == null ? "" : phrase.trim()).apply();
     }
 
     // ---- what unlocked it last ----

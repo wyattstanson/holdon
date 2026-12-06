@@ -12,7 +12,10 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.content.pm.PackageManager;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.text.format.DateFormat;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -29,6 +32,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.holdon.app.core.LockState;
+import com.holdon.app.core.PausePhrase;
 
 import java.util.Date;
 import java.util.List;
@@ -60,6 +64,8 @@ public class MainActivity extends Activity {
     private TextView draftsTitle;
     private TextView draftsBody;
     private Button clearDrafts;
+    private Button pauseButton;
+    private EditText pausePhrase;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -67,6 +73,8 @@ public class MainActivity extends Activity {
         prefs = new Prefs(this);
         setContentView(buildUi());
         keywords.setText(prefs.getKeywordsText());
+        pausePhrase.setText(prefs.getPausePhrase());
+        askForNotifications();
         selectChoice(unlockGroup, UNLOCK_CHOICES_H, prefs.lock().getUnlockWindowMs());
         selectChoice(cooldownGroup, COOLDOWN_CHOICES_H, prefs.lock().getCooldownMs());
     }
@@ -100,6 +108,10 @@ public class MainActivity extends Activity {
         if (!on) {
             status.setText("Protection is off");
             statusDetail.setText("Add who it's about below, then turn it on.");
+        } else if (!a11y) {
+            status.setText("Paused. Switch Steady back on.");
+            statusDetail.setText("Accessibility is off, so nothing is blocked right now. Tap Open next to "
+                    + "Accessibility below and turn Steady on.");
         } else if (locked) {
             status.setText("Locked. Wait for them to text first.");
             String extra = (!a11y || !notif)
@@ -115,6 +127,8 @@ public class MainActivity extends Activity {
         }
 
         keywords.setEnabled(!on);
+        pausePhrase.setEnabled(!on);
+        pauseButton.setVisibility(on && a11y ? View.VISIBLE : View.GONE);
         setGroupEnabled(unlockGroup, !on);
         setGroupEnabled(cooldownGroup, !on);
 
@@ -202,11 +216,66 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    /**
+     * Payment apps such as Paytm refuse to pay while any Accessibility app is on. Typing the
+     * phrase switches Steady's Accessibility off; switching it back on is one tap in Settings.
+     */
+    private void onPauseToPay() {
+        String phrase = prefs.getPausePhrase();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(20);
+        box.setPadding(pad, dp(8), pad, 0);
+        box.addView(text("Type this to pause:", 14, false));
+        box.addView(text(phrase, 16, true));
+        EditText typed = new EditText(this);
+        // No suggestions or paste: the point is to type it yourself.
+        typed.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        typed.setLongClickable(false);
+        box.addView(typed);
+        box.addView(text("After paying, tap the \"Steady is paused\" notification and switch it back on.",
+                13, false));
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Pause to pay")
+                .setView(box)
+                .setPositiveButton("Pause", (d, w) -> {
+                    if (!PausePhrase.matches(phrase, typed.getText().toString())) return;
+                    if (GuardService.pauseForPayment(this)) {
+                        toast("Paused. Paytm will work now. Switch Steady back on after paying.");
+                    } else {
+                        toast("Steady's Accessibility is already off.");
+                    }
+                    render();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+        Button pause = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        pause.setEnabled(false);
+        typed.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(Editable e) {
+                pause.setEnabled(PausePhrase.matches(phrase, e.toString()));
+            }
+        });
+    }
+
+    /** Android 13+ needs permission for the "switch it back on" reminder. */
+    private void askForNotifications() {
+        String perm = "android.permission.POST_NOTIFICATIONS";
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{perm}, 1);
+        }
+    }
+
     private void saveSettingsIfAllowed() {
         long now = System.currentTimeMillis();
         LockState lock = prefs.lock();
         if (lock.isProtectionOn(now)) return;
         prefs.setKeywordsText(keywords.getText().toString());
+        prefs.setPausePhrase(pausePhrase.getText().toString());
         lock.setUnlockWindowMs(now, chosen(unlockGroup, UNLOCK_CHOICES_H));
         lock.setCooldownMs(now, chosen(cooldownGroup, COOLDOWN_CHOICES_H));
     }
@@ -289,10 +358,16 @@ public class MainActivity extends Activity {
         col.addView(text("Switching protection off takes:", 14, false));
         cooldownGroup = choices(COOLDOWN_CHOICES_H);
         col.addView(cooldownGroup);
+        col.addView(text("To pause for a payment, type:", 14, false));
+        pausePhrase = new EditText(this);
+        pausePhrase.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        col.addView(pausePhrase);
 
         col.addView(space(16));
         mainButton = button("", v -> onMainButton());
         col.addView(mainButton);
+        pauseButton = button("Pause to pay (Paytm and other UPI apps)", v -> onPauseToPay());
+        col.addView(pauseButton);
         manualButton = button("They texted me, but it's still locked", v -> onManualUnlock());
         col.addView(manualButton);
         manualNote = text("", 14, false);
