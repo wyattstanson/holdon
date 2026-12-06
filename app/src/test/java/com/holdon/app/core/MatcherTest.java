@@ -129,6 +129,32 @@ public class MatcherTest {
     }
 
     @Test
+    public void exactRowTitlesAreHidden() {
+        assertTrue("chat list row title", m.isExactly("Riya Kapoor"));
+        assertTrue("trailing emoji", m.isExactly("Riya Kapoor ❤️"));
+        assertTrue("WhatsApp push name prefix", m.isExactly("~ riya.k_22"));
+        assertTrue("share sheet label", m.isExactly("riya.k_22"));
+        assertTrue("number shown for a deleted contact", m.isExactly("+91 98765 43210"));
+    }
+
+    @Test
+    public void previewsAndMentionsAreNotHidden() {
+        assertFalse("group row preview", m.isExactly("Riya Kapoor: haha"));
+        assertFalse(m.isExactly("Liked by riya.k_22 and others"));
+        assertFalse(m.isExactly("Riya Kapoor, Rohan, You"));
+        assertFalse("different number", m.isExactly("+91 98765 43211"));
+        assertFalse("number inside words", m.isExactly("call 9876543210 now"));
+        assertFalse(m.isExactly(""));
+        assertFalse(m.isExactly(null));
+    }
+
+    @Test
+    public void stripEdgesKeepsInnerText() {
+        assertEquals("riya kapoor", Matcher.stripEdges(" ✨riya kapoor!! "));
+        assertEquals("riya_", Matcher.stripEdges("riya_ "));
+    }
+
+    @Test
     public void emptyKeywordListMatchesNothing() {
         Matcher empty = new Matcher(Collections.<String>emptyList());
         assertTrue(empty.isEmpty());

@@ -9,6 +9,10 @@ nobody is notified, and the app has no internet permission, so nothing leaves yo
 - **Locked** (the default once you turn it on): if their name, number or username shows up
   in a chat header, profile header, search box, "To:" field or browser address bar, the app
   backs you out and shows a "Not now" screen with a box to write what you wanted to say.
+- **Hidden from lists**: while locked, a blank "Hidden" box covers every row where they appear in
+  WhatsApp and Instagram (chat list, DM inbox, forward and share lists, calls, stories, search results)
+  and swallows taps, so you can't open or send to them from there. Their messages in shared groups are
+  covered too. Nothing is deleted.
 - **Unlocks by itself** the moment a WhatsApp or Instagram notification from them arrives
   (DMs and calls; group messages, likes and story posts don't count). It stays unlocked for
   6, 12 or 24 hours (your choice) and every new message from them extends it.
@@ -34,6 +38,11 @@ USB debugging on, press Run. If Studio offers an Android Gradle Plugin upgrade, 
 
 ## Install and set up on the phone
 
+In India and some other countries, Play Protect blocks sideloaded apps that ask for Accessibility or
+notification access. Turn off Play Store > profile > Play Protect > gear > Scan apps with Play Protect,
+install, then turn it back on. Builds are signed with the committed `app/debug.keystore`, so later
+builds install over earlier ones.
+
 1. Download `HoldOn.apk` to the phone and open it. Allow "Install unknown apps" for your file manager
    when asked. If Play Protect warns, choose **Install anyway** (it's your own unsigned build).
 2. Open **Hold On** and tap **Open** next to Accessibility, then turn on **Hold On**.
@@ -49,8 +58,10 @@ USB debugging on, press Run. If Studio offers an Android Gradle Plugin upgrade, 
 5. Pick your rules and tap **Turn protection on**.
 6. Settings > Apps > Hold On > Battery: set it to **Unrestricted** so the phone doesn't kill it.
    On Xiaomi, Oppo, Vivo and Realme, also turn on **Autostart** for it.
-7. Keep notifications on for their chat in WhatsApp and Instagram, or the unlock can't see their message.
-8. If you still follow them on Instagram, mute their posts and stories. Otherwise their name passing
+7. Don't use WhatsApp Chat Lock on their chat: it hides their name from Hold On and from notifications,
+   so the app can neither see the chat nor notice when they text.
+8. Keep notifications on for their chat in WhatsApp and Instagram, or the unlock can't see their message.
+9. If you still follow them on Instagram, mute their posts and stories. Otherwise their name passing
    the top of your feed or their story bubble will trigger it too.
 
 ## Limits, honestly

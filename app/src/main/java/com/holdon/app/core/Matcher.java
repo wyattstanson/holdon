@@ -57,6 +57,29 @@ public final class Matcher {
         return false;
     }
 
+    /**
+     * True when a piece of text is just them: a list row title, a share-sheet label, a
+     * sender label. Stricter than {@link #matchesTitle} so that previews like
+     * "Riya: haha" in a group row, or "Riya and 3 others", are not hidden.
+     */
+    public boolean isExactly(String text) {
+        if (text == null) return false;
+        String t = stripEdges(normalize(text));
+        if (t.isEmpty()) return false;
+        for (String w : words) {
+            if (t.equals(w)) return true;
+        }
+        if (!hasLetter(t)) {
+            String d = digits(t);
+            if (d.length() >= MIN_PHONE_DIGITS) {
+                for (String p : phonesLast10) {
+                    if (d.endsWith(p)) return true;
+                }
+            }
+        }
+        return false;
+    }
+
     /** Text typed into a search box or "To:" field. Partial input counts. */
     public boolean matchesTyped(String text) {
         if (text == null) return false;
@@ -133,6 +156,22 @@ public final class Matcher {
             if (c >= '0' && c <= '9') b.append(c);
         }
         return b.toString();
+    }
+
+    /** Drops emoji, symbols and spaces from both ends ("Riya ❤️" becomes "riya"). */
+    static String stripEdges(String s) {
+        int a = 0;
+        int b = s.length();
+        while (a < b && !isWordChar(s.charAt(a))) a++;
+        while (b > a && !isWordChar(s.charAt(b - 1))) b--;
+        return s.substring(a, b);
+    }
+
+    private static boolean hasLetter(String s) {
+        for (int i = 0; i < s.length(); i++) {
+            if (Character.isLetter(s.charAt(i))) return true;
+        }
+        return false;
     }
 
     private static int lettersAndDigitsLength(String s) {

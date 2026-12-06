@@ -16,6 +16,7 @@ import com.holdon.app.core.LockState;
 import com.holdon.app.core.Matcher;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -33,8 +34,12 @@ public class GuardService extends AccessibilityService {
     /** Longer text in the header area is a member list or a caption, not a name. */
     private static final int MAX_HEADER_TEXT = 60;
     private static final int MAX_NODES = 1500;
-    private static final long SCAN_THROTTLE_MS = 350;
+    private static final long SCAN_THROTTLE_MS = 200;
+    private static final long WATCHDOG_MS = 400;
     private static final long BLOCK_DEBOUNCE_MS = 2000;
+    /** A list row taller than this is a message bubble or a post, not a row to hide. */
+    private static final int MAX_ROW_DP = 220;
+    private static final int MAX_OVERLAYS = 12;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Rect rect = new Rect();
@@ -42,23 +47,37 @@ public class GuardService extends AccessibilityService {
         scanPending = false;
         scanNow();
     };
+    private final Runnable watchdog = () -> {
+        watchdogPosted = false;
+        scanNow();
+    };
 
     private Prefs prefs;
+    private Overlays overlays;
     private Matcher matcher;
     private String matcherSource;
     private long lastScan;
     private long lastBlock;
     private boolean scanPending;
+    private boolean watchdogPosted;
 
     @Override
     public void onCreate() {
         super.onCreate();
         prefs = new Prefs(this);
+        overlays = new Overlays(this);
     }
 
     @Override
     public void onInterrupt() {
-        // Nothing to stop: the service only reacts to events.
+        overlays.clear();
+    }
+
+    @Override
+    public void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        overlays.clear();
+        super.onDestroy();
     }
 
     @Override
@@ -123,24 +142,96 @@ public class GuardService extends AccessibilityService {
     private void scanNow() {
         lastScan = SystemClock.uptimeMillis();
         AccessibilityNodeInfo root = getRootInActiveWindow();
-        if (root == null || root.getPackageName() == null) return;
-        String pkg = root.getPackageName().toString();
+        String pkg = root == null || root.getPackageName() == null ? null : root.getPackageName().toString();
         long now = System.currentTimeMillis();
         LockState lock = prefs.lock();
-        if (!lock.isProtectionOn(now)) return;
-
+        if (pkg == null || !lock.isProtectionOn(now)) {
+            overlays.clear();
+            return;
+        }
         if (Apps.SYSTEM_GUARDED.contains(pkg)) {
+            overlays.clear();
             guardSettings(root);
             return;
         }
         boolean browser = Apps.BROWSERS.contains(pkg);
-        if (!browser && !Apps.MESSAGING.contains(pkg)) return;
-        if (!lock.isLocked(now)) return;
-
+        boolean messaging = Apps.MESSAGING.contains(pkg);
         Matcher m = matcher();
-        if (m.isEmpty()) return;
+        if ((!browser && !messaging) || !lock.isLocked(now) || m.isEmpty()) {
+            overlays.clear();
+            return;
+        }
         AccessibilityNodeInfo hit = findPerson(root, m, browser);
-        if (hit != null) block(hit);
+        if (hit != null) {
+            overlays.clear();
+            block(hit);
+            return;
+        }
+        if (messaging) {
+            overlays.show(findRows(root, m));
+        } else {
+            overlays.clear();
+        }
+        // While boxes are up, keep re-checking: they must follow scrolling and vanish
+        // when you leave the app (the launcher sends no events to this service).
+        if (overlays.isShowing() && !watchdogPosted) {
+            watchdogPosted = true;
+            handler.postDelayed(watchdog, WATCHDOG_MS);
+        }
+    }
+
+    /**
+     * Rows where the person is the whole label: chat list entries, DM inbox rows,
+     * share and forward targets, call log entries, story bubbles, search results.
+     */
+    private List<Rect> findRows(AccessibilityNodeInfo root, Matcher m) {
+        List<Rect> out = new ArrayList<>();
+        int maxRow = dp(MAX_ROW_DP);
+        ArrayDeque<AccessibilityNodeInfo> queue = new ArrayDeque<>();
+        queue.add(root);
+        int seen = 0;
+        while (!queue.isEmpty() && seen++ < MAX_NODES && out.size() < MAX_OVERLAYS) {
+            AccessibilityNodeInfo n = queue.poll();
+            if (n.isVisibleToUser() && !n.isEditable()) {
+                CharSequence t = n.getText();
+                CharSequence cd = n.getContentDescription();
+                if ((t != null && m.isExactly(t.toString())) || (cd != null && m.isExactly(cd.toString()))) {
+                    Rect r = rowBounds(n, maxRow);
+                    if (r.width() > 0 && r.height() > 0 && !containsSame(out, r)) out.add(r);
+                }
+            }
+            for (int i = 0; i < n.getChildCount(); i++) {
+                AccessibilityNodeInfo c = n.getChild(i);
+                if (c != null) queue.add(c);
+            }
+        }
+        return out;
+    }
+
+    /** The tappable row around a label, or the label itself padded a little. */
+    private Rect rowBounds(AccessibilityNodeInfo label, int maxRow) {
+        AccessibilityNodeInfo p = label;
+        for (int i = 0; i < 5 && p != null; i++) {
+            if (p.isClickable() || p.isLongClickable()) {
+                Rect r = new Rect();
+                p.getBoundsInScreen(r);
+                if (r.height() > 0 && r.height() <= maxRow) return r;
+                break;
+            }
+            p = p.getParent();
+        }
+        Rect r = new Rect();
+        label.getBoundsInScreen(r);
+        int pad = dp(6);
+        r.set(r.left - pad, r.top - pad, r.right + pad, r.bottom + pad);
+        return r;
+    }
+
+    private static boolean containsSame(List<Rect> list, Rect r) {
+        for (Rect x : list) {
+            if (x.contains(r) || r.contains(x)) return true;
+        }
+        return false;
     }
 
     private AccessibilityNodeInfo findPerson(AccessibilityNodeInfo root, Matcher m, boolean browser) {
