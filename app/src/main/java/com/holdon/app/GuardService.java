@@ -12,6 +12,7 @@ import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Toast;
 
+import com.holdon.app.core.FieldKind;
 import com.holdon.app.core.LockState;
 import com.holdon.app.core.Matcher;
 
@@ -111,19 +112,28 @@ public class GuardService extends AccessibilityService {
         Matcher m = matcher();
         if (m.isEmpty()) return;
         AccessibilityNodeInfo src = event.getSource();
-        String typed = null;
-        if (src != null && src.getText() != null && !src.isShowingHintText()) {
-            typed = src.getText().toString();
-        } else if (src == null) {
-            typed = join(event.getText());
+        if (src == null) {
+            // Can't tell which box this is. A full scan can, so let it decide.
+            requestScan();
+            return;
         }
-        if (typed == null || !m.matchesTyped(typed)) return;
-        boolean inTypingArea = true;
-        if (src != null && !browser) {
-            src.getBoundsInScreen(rect);
-            inTypingArea = rect.top < dp(TYPING_BAND_DP);
-        }
-        if (inTypingArea) block(src);
+        if (src.getText() == null || src.isShowingHintText()) return;
+        if (!m.matchesTyped(src.getText().toString())) return;
+        src.getBoundsInScreen(rect);
+        if (isSearchBox(src, browser, rect)) block(src);
+    }
+
+    /**
+     * Search boxes, "To:" fields and address bars count. A message you're writing to
+     * someone else does not, even if it has her name in it.
+     */
+    private boolean isSearchBox(AccessibilityNodeInfo n, boolean browser, Rect bounds) {
+        CharSequence hint = n.getHintText();
+        FieldKind kind = FieldKind.classify(hint == null ? null : hint.toString(),
+                n.getViewIdResourceName());
+        if (kind == FieldKind.SEARCH) return true;
+        if (kind == FieldKind.MESSAGE) return false;
+        return browser || bounds.top < dp(TYPING_BAND_DP);
     }
 
     // ---- screen scans --------------------------------------------------------
@@ -236,39 +246,68 @@ public class GuardService extends AccessibilityService {
 
     private AccessibilityNodeInfo findPerson(AccessibilityNodeInfo root, Matcher m, boolean browser) {
         int headerLimit = dp(HEADER_BAND_DP);
-        int typingLimit = dp(TYPING_BAND_DP);
         ArrayDeque<AccessibilityNodeInfo> queue = new ArrayDeque<>();
+        // Parallel to queue: whether that node sits inside a list (messages, results, rows).
+        ArrayDeque<Boolean> inList = new ArrayDeque<>();
         queue.add(root);
+        inList.add(false);
         int seen = 0;
         boolean searching = false;
+        boolean chatScreen = false;
         AccessibilityNodeInfo headerHit = null;
+        AccessibilityNodeInfo listHeaderHit = null;
         while (!queue.isEmpty() && seen++ < MAX_NODES) {
             AccessibilityNodeInfo n = queue.poll();
+            boolean listed = inList.poll();
             if (n.isVisibleToUser()) {
                 n.getBoundsInScreen(rect);
+                if (n.isEditable() && isMessageBox(n)) chatScreen = true;
                 CharSequence t = n.getText();
                 if (t != null && t.length() > 0) {
                     String s = t.toString();
                     if (n.isEditable()) {
-                        if (!n.isShowingHintText() && (browser || rect.top < typingLimit)) {
+                        if (!n.isShowingHintText() && isSearchBox(n, browser, rect)) {
                             if (m.matchesTyped(s)) return n;
                             searching = true;
                         }
-                    } else if (headerHit == null && rect.bottom > 0 && rect.top < headerLimit
+                    } else if (rect.bottom > 0 && rect.top < headerLimit
                             && s.length() <= MAX_HEADER_TEXT && !isListOrStatusLine(s)
                             && m.matchesTitle(s)) {
-                        headerHit = n;
+                        if (!listed && headerHit == null) headerHit = n;
+                        if (listed && listHeaderHit == null) listHeaderHit = n;
                     }
                 }
             }
+            boolean childListed = listed || isList(n);
             for (int i = 0; i < n.getChildCount(); i++) {
                 AccessibilityNodeInfo c = n.getChild(i);
-                if (c != null) queue.add(c);
+                if (c != null) {
+                    queue.add(c);
+                    inList.add(childListed);
+                }
             }
         }
         // While you're typing a search for someone else, their row can land near the top of
         // the results. That is a list, not their chat: the overlay hides it instead.
-        return searching ? null : headerHit;
+        if (searching) return null;
+        if (headerHit != null) return headerHit;
+        // In a chat with someone else, a message that mentions her can scroll up under the
+        // title bar. That is a message, not the title of her chat.
+        return chatScreen ? null : listHeaderHit;
+    }
+
+    private boolean isMessageBox(AccessibilityNodeInfo n) {
+        CharSequence hint = n.getHintText();
+        return FieldKind.classify(hint == null ? null : hint.toString(),
+                n.getViewIdResourceName()) == FieldKind.MESSAGE;
+    }
+
+    private static boolean isList(AccessibilityNodeInfo n) {
+        if (n.getCollectionInfo() != null) return true;
+        CharSequence cls = n.getClassName();
+        if (cls == null) return false;
+        String c = cls.toString();
+        return c.endsWith("RecyclerView") || c.endsWith("ListView");
     }
 
     // ---- tamper guard --------------------------------------------------------
@@ -360,13 +399,5 @@ public class GuardService extends AccessibilityService {
     private int dp(int value) {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value,
                 getResources().getDisplayMetrics());
-    }
-
-    private static String join(List<CharSequence> parts) {
-        StringBuilder b = new StringBuilder();
-        for (CharSequence p : parts) {
-            if (p != null) b.append(p);
-        }
-        return b.toString();
     }
 }
