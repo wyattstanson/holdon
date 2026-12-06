@@ -1,4 +1,7 @@
-# Hold On
+# Hold On (installs as "Steady")
+
+From version 1.2 the app installs as **Steady** (`com.holdon.steady`), separate from the first build,
+so it can be installed without uninstalling the original Hold On.
 
 An Android app that keeps you out of one person's WhatsApp chat, Instagram profile,
 Instagram DMs and search until they text you first. Nothing is blocked on their side,

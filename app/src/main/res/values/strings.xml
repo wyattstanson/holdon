@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Hold On</string>
-    <string name="a11y_description">Hold On watches WhatsApp, Instagram and your browser for the one person you listed. While you are locked, it steps you back out of their chat, profile or search. It reads the screen on your phone only and never stores or sends what it sees.</string>
-    <string name="tamper_toast">Hold On is protecting you right now. To switch it off, open Hold On and start the timer.</string>
+    <string name="app_name">Steady</string>
+    <string name="a11y_description">Steady watches WhatsApp, Instagram and your browser for the one person you listed. While you are locked, it steps you back out of their chat, profile or search. It reads the screen on your phone only and never stores or sends what it sees.</string>
+    <string name="tamper_toast">Steady is protecting you right now. To switch it off, open Steady and start the timer.</string>
 </resources>

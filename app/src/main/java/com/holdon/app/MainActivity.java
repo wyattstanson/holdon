@@ -244,7 +244,7 @@ public class MainActivity extends Activity {
         scroll.addView(col);
         applyInsets(scroll);
 
-        TextView title = text("Hold On", 28, true);
+        TextView title = text(getString(R.string.app_name), 28, true);
         col.addView(title);
         col.addView(text("Keeps you out of their chat, profile and search on WhatsApp and Instagram "
                 + "until they text you first. Nothing is blocked on their side, and nothing leaves your phone.", 15, false));
