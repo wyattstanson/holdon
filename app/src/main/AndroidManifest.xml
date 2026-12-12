@@ -50,5 +50,10 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+        <!-- The "Lock now" button on the unlocked notification. -->
+        <receiver
+            android:name=".RelockReceiver"
+            android:exported="false" />
+
     </application>
 </manifest>

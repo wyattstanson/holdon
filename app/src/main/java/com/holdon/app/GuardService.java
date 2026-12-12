@@ -81,6 +81,12 @@ public class GuardService extends AccessibilityService {
         return true;
     }
 
+    /** Checks the screen again now, so "Lock now" takes effect without waiting for a tap. */
+    static void rescan() {
+        GuardService s = running;
+        if (s != null) s.handler.post(s::requestScan);
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();

@@ -6,6 +6,7 @@ package com.holdon.app.core;
  *  - A message from them unlocks for {@code unlockWindowMs}; every new message extends it.
  *  - "They texted but it didn't unlock" starts a 15 minute wait, then unlocks for 2 hours.
  *  - Turning protection off takes {@code cooldownMs}, so a 3am urge can't just switch it off.
+ *  - "Lock now" ends an unlock straight away. Only a message sent after that reopens it.
  *  - Settings can only change while protection is off.
  */
 public final class LockState {
@@ -30,6 +31,7 @@ public final class LockState {
     static final String K_MANUAL_AT = "manual_unlock_at";
     static final String K_WINDOW = "unlock_window_ms";
     static final String K_COOLDOWN = "cooldown_ms";
+    static final String K_RELOCKED_AT = "relocked_at";
 
     private final Store store;
 
@@ -83,10 +85,36 @@ public final class LockState {
     }
 
     public synchronized void onMessageFromThem(long now) {
+        onMessageFromThem(now, 0);
+    }
+
+    /**
+     * @param sentAt when the message was sent, or 0 if unknown. Messaging apps re-post old
+     *               notifications; one sent before the last "Lock now" doesn't reopen anything.
+     * @return true if this unlocked or extended the window
+     */
+    public synchronized boolean onMessageFromThem(long now, long sentAt) {
         refresh(now);
+        if (sentAt > 0 && sentAt <= store.getLong(K_RELOCKED_AT, 0)) return false;
         long until = Math.max(store.getLong(K_UNLOCKED_UNTIL, 0), now + getUnlockWindowMs());
         store.putLong(K_UNLOCKED_UNTIL, until);
         store.putLong(K_MANUAL_AT, 0);
+        return true;
+    }
+
+    /**
+     * Ends the unlock now, after you've replied, and drops any pending manual unlock.
+     * Making it stricter is always allowed, so this needs no cooldown.
+     *
+     * @return false if protection is off, since there's nothing to lock
+     */
+    public synchronized boolean relockNow(long now) {
+        refresh(now);
+        if (!store.getBoolean(K_ON, false)) return false;
+        store.putLong(K_UNLOCKED_UNTIL, 0);
+        store.putLong(K_MANUAL_AT, 0);
+        store.putLong(K_RELOCKED_AT, now);
+        return true;
     }
 
     public synchronized void requestManualUnlock(long now) {

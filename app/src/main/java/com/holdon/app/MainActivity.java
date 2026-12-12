@@ -65,6 +65,9 @@ public class MainActivity extends Activity {
     private TextView draftsBody;
     private Button clearDrafts;
     private Button pauseButton;
+    private Button lockNowButton;
+    /** The unlock end time the "Lock now" notification currently shows; 0 when none. */
+    private long noticeUntil;
     private EditText pausePhrase;
 
     @Override
@@ -140,6 +143,10 @@ public class MainActivity extends Activity {
         } else {
             mainButton.setText("Turn protection off (takes " + hours(lock.getCooldownMs()) + ")");
         }
+
+        boolean unlocked = on && !locked;
+        lockNowButton.setVisibility(unlocked ? View.VISIBLE : View.GONE);
+        syncUnlockNotice(unlocked ? lock.getUnlockedUntil() : 0);
 
         long manualAt = lock.getManualUnlockAt();
         manualButton.setVisibility(on && locked && manualAt == 0 ? View.VISIBLE : View.GONE);
@@ -262,6 +269,28 @@ public class MainActivity extends Activity {
         });
     }
 
+    /** Ends the unlock now, after you've replied. Only a new message from them reopens it. */
+    private void onLockNow() {
+        new AlertDialog.Builder(this)
+                .setTitle("Lock now?")
+                .setMessage("Their chat, profile and search lock again, and their message "
+                        + "notifications are cleared. It opens again when they send a new message.")
+                .setPositiveButton("Lock now", (d, w) -> {
+                    if (Relock.now(this)) toast("Locked.");
+                    render();
+                })
+                .setNegativeButton("Not yet", null)
+                .show();
+    }
+
+    /** Keeps the notification's "Lock now" button in step with the screen, posting only on change. */
+    private void syncUnlockNotice(long until) {
+        if (until == noticeUntil) return;
+        if (until > 0) UnlockNotice.show(this, until);
+        else UnlockNotice.clear(this);
+        noticeUntil = until;
+    }
+
     /** Android 13+ needs permission for the "switch it back on" reminder. */
     private void askForNotifications() {
         String perm = "android.permission.POST_NOTIFICATIONS";
@@ -366,6 +395,8 @@ public class MainActivity extends Activity {
         col.addView(space(16));
         mainButton = button("", v -> onMainButton());
         col.addView(mainButton);
+        lockNowButton = button("Lock now (done replying)", v -> onLockNow());
+        col.addView(lockNowButton);
         pauseButton = button("Pause to pay (Paytm and other UPI apps)", v -> onPauseToPay());
         col.addView(pauseButton);
         manualButton = button("They texted me, but it's still locked", v -> onManualUnlock());

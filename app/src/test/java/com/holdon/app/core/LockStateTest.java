@@ -117,4 +117,62 @@ public class LockStateTest {
         s.requestManualUnlock(T0);
         assertEquals(0, s.getManualUnlockAt());
     }
+
+    // ---- Lock now ----
+
+    @Test
+    public void relockEndsUnlockImmediately() {
+        s.turnOn(T0);
+        s.onMessageFromThem(T0 + H);
+        assertFalse(s.isLocked(T0 + H + M));
+        assertTrue(s.relockNow(T0 + H + 2 * M));
+        assertTrue("locked right after Lock now", s.isLocked(T0 + H + 2 * M));
+        assertEquals(0, s.getUnlockedUntil());
+    }
+
+    @Test
+    public void relockDropsPendingManualUnlock() {
+        s.turnOn(T0);
+        s.requestManualUnlock(T0 + M);
+        assertTrue(s.getManualUnlockAt() > 0);
+        s.relockNow(T0 + 2 * M);
+        assertEquals(0, s.getManualUnlockAt());
+        assertTrue("manual unlock must not fire later", s.isLocked(T0 + H));
+    }
+
+    @Test
+    public void relockDoesNothingWhenProtectionOff() {
+        assertFalse(s.relockNow(T0));
+        assertFalse(s.isLocked(T0));
+    }
+
+    @Test
+    public void oldMessageRepostedAfterRelockStaysLocked() {
+        s.turnOn(T0);
+        long herMessage = T0 + H;
+        assertTrue(s.onMessageFromThem(herMessage, herMessage));
+        s.relockNow(T0 + H + 10 * M);
+        // WhatsApp re-posts her old notification when something else arrives.
+        assertFalse(s.onMessageFromThem(T0 + H + 20 * M, herMessage));
+        assertTrue(s.isLocked(T0 + H + 20 * M));
+    }
+
+    @Test
+    public void newMessageAfterRelockUnlocksAgain() {
+        s.turnOn(T0);
+        s.onMessageFromThem(T0 + H, T0 + H);
+        s.relockNow(T0 + 2 * H);
+        long reply = T0 + 3 * H;
+        assertTrue(s.onMessageFromThem(reply, reply));
+        assertFalse(s.isLocked(reply + M));
+        assertEquals(reply + s.getUnlockWindowMs(), s.getUnlockedUntil());
+    }
+
+    @Test
+    public void unknownSendTimeStillUnlocksAfterRelock() {
+        s.turnOn(T0);
+        s.relockNow(T0 + H);
+        assertTrue(s.onMessageFromThem(T0 + 2 * H, 0));
+        assertFalse(s.isLocked(T0 + 2 * H));
+    }
 }
